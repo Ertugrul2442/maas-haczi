@@ -1,0 +1,1662 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maaş Haczi — İşveren Sorumluluk Hesabı (İİK 355-356)</title>
+<!--
+  Masaustu surumun (arayuz.py) tarayici karsiligi.
+
+  UC TASARIM KARARI, UCU DE OLCUMDEN GELIYOR:
+
+  1) ES modul (import/export) YOK, klasik <script src> var. "file://" ile
+     acilan sayfada tarayici ES modulu engelliyor; bu program adliyede
+     flastan da acilabilmeli.
+
+  2) ayarlar.json FETCH EDILMIYOR, ayarlar_veri.js olarak gomuluyor.
+     10.09.2026'da olculdu: file:// altinda fetch de XHR de basarisiz
+     ("Failed to fetch"). Iki kopyanin ayrisma riski CI'da olculuyor:
+     node web/ayarlar_uret.js --kontrol
+
+  3) Kutuphaneler lib/ altinda YEREL. Adliye agi CDN'i engelleyebilir.
+
+  Dosya okuma FileReader ile, Word indirme blob + <a download> ile yapiliyor;
+  ikisi de file:// altinda olculdu ve calisiyor.
+-->
+<style>
+  :root {
+    color-scheme: light;          /* tarayici formlari zorla karartmasin */
+    --zemin: #f3f4f6;
+    --kart: #ffffff;
+    --cizgi: #d4d7dd;
+    --yazi: #1b1e23;
+    --soluk: #5f6672;
+    --vurgu: #1f5aa6;
+    --vurgu-koyu: #17457e;
+    --teyitli: #eef6ec;
+    --pekten: #e4eefb;
+    --dikkat: #ffe9d6;
+    --sonuc: #e8f0d8;
+    --kirmizi: #b3261e;
+    --yesil: #1e7a44;
+    --yesil-koyu: #176035;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0 16px 96px;
+    background: var(--zemin);
+    color: var(--yazi);
+    font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  .sayfa { max-width: 1140px; margin: 0 auto; }
+
+  header { padding: 18px 0 10px; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.2px; }
+  header p { margin: 4px 0 0; color: var(--soluk); font-size: 13px; }
+
+  .mahremiyet {
+    margin: 10px 0 14px; padding: 9px 12px; border-radius: 6px;
+    background: #eaf3ea; border: 1px solid #bcd6bc; color: #244d24; font-size: 13px;
+  }
+  .mahremiyet b { font-weight: 650; }
+
+  /* Asgari ucret tablosu nereden geldi: internetten mi, dosyanin icinden mi */
+  .tablo-kaynagi {
+    margin: -6px 0 14px; padding: 7px 12px; border-radius: 6px; font-size: 13px;
+    background: #f1f2f4; border: 1px solid var(--cizgi); color: var(--soluk);
+  }
+  .tablo-kaynagi.guncel { background: #eaf3ea; border-color: #bcd6bc; color: #244d24; }
+  .tablo-kaynagi.yedek { background: #fff4e5; border-color: #f0c98a; color: #6b4200; }
+  .tablo-kaynagi b { font-weight: 650; }
+  .tablo-kaynagi small { display: block; margin-top: 3px; opacity: 0.8; font-size: 12px; }
+  .tablo-kaynagi .elle-satiri { margin-top: 5px; font-weight: 600; }
+  .tablo-kaynagi .elle-dugme { margin-top: 7px; font-size: 13px; padding: 4px 10px; }
+
+  /* Elle asgari ucret girisi penceresi */
+  .ortu h4 { margin: 16px 0 6px; font-size: 14px; }
+  .elle-mesaj { margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+  .elle-mesaj:empty { display: none; }
+  .elle-mesaj.hata { color: var(--kirmizi); font-weight: 600; }
+  .elle-mesaj.uyari { color: #6b4200; background: #fff4e5; border: 1px solid #f0c98a;
+    border-radius: 6px; padding: 8px 10px; }
+  .elle-mesaj.onay { color: #244d24; background: #eaf3ea; border: 1px solid #bcd6bc;
+    border-radius: 6px; padding: 8px 10px; }
+  .elle-form .alan { flex: 1 1 130px; }
+  .elle-form input[type=text] { width: 100%; }
+
+  .kart {
+    background: var(--kart); border: 1px solid var(--cizgi);
+    border-radius: 8px; padding: 14px 16px 16px; margin-bottom: 14px;
+  }
+  .kart > h2 {
+    margin: 0 0 12px; font-size: 14px; font-weight: 650; color: var(--soluk);
+    text-transform: uppercase; letter-spacing: 0.4px;
+  }
+
+  .satir { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-end; }
+  .alan { display: flex; flex-direction: column; gap: 4px; }
+  .alan.genis { flex: 1 1 260px; min-width: 200px; }
+  label { font-size: 13px; color: var(--soluk); }
+  input[type=text], select {
+    font: inherit; padding: 6px 8px; border: 1px solid var(--cizgi);
+    border-radius: 5px; background: #fff; color: var(--yazi); min-width: 0;
+  }
+  input[type=text]:focus, select:focus {
+    outline: 2px solid #a9c6ea; outline-offset: -1px; border-color: var(--vurgu);
+  }
+  .dar { width: 130px; }
+  .ipucu { font-size: 12px; color: var(--soluk); margin: 8px 0 0; }
+
+  /* --- dosya secme + surukleme ------------------------------------------ */
+  .dosya {
+    border: 1.5px dashed #b6bcc6; border-radius: 7px; padding: 12px 14px;
+    background: #fbfcfd; display: flex; align-items: center; gap: 12px;
+    flex-wrap: wrap;
+  }
+  .dosya.uzerinde { border-color: var(--vurgu); background: #eef4fc; }
+  .dosya .ad { font-size: 13px; color: var(--soluk); }
+  .dosya .ad.dolu { color: var(--yazi); font-weight: 600; }
+
+  button {
+    font: inherit; padding: 7px 14px; border-radius: 5px; cursor: pointer;
+    border: 1px solid var(--cizgi); background: #fff; color: var(--yazi);
+  }
+  button:hover { background: #f0f2f5; }
+  button.ana {
+    background: var(--vurgu); border-color: var(--vurgu); color: #fff;
+    font-weight: 600; padding: 9px 18px;
+  }
+  button.ana:hover { background: var(--vurgu-koyu); }
+  /* Dosya secme ilk adim: goze carpsin diye ayri renk (yesil).
+     Mavi 'ana' HESAPLA butonuyla karismasin diye bilerek farkli. */
+  button.dosyasec {
+    background: var(--yesil); border-color: var(--yesil); color: #fff;
+    font-weight: 600;
+  }
+  button.dosyasec:hover { background: var(--yesil-koyu); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  #hesapla_dugme { width: 100%; margin-top: 14px; font-size: 16px; padding: 11px; }
+
+  /* --- 2. bolum: tutanak bilgileri -------------------------------------- */
+  .izgara {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 18px;
+  }
+  @media (max-width: 780px) { .izgara { grid-template-columns: 1fr; } }
+  .dosyano { display: flex; align-items: center; gap: 6px; }
+  .dosyano input { text-align: center; }
+  .dosyano .yil { width: 74px; }
+  .dosyano .sira { flex: 1; text-align: left; }
+  .dosyano .egik { font-weight: 700; color: var(--soluk); }
+
+  /* --- sekmeler ---------------------------------------------------------- */
+  .sekmeler { display: flex; gap: 4px; border-bottom: 1px solid var(--cizgi); }
+  .sekmeler button {
+    border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0;
+    background: transparent; color: var(--soluk); padding: 8px 16px; margin-bottom: -1px;
+  }
+  .sekmeler button.secili {
+    background: var(--kart); border-color: var(--cizgi); color: var(--yazi);
+    font-weight: 600;
+  }
+  .sekme_govde {
+    background: var(--kart); border: 1px solid var(--cizgi); border-top: none;
+    border-radius: 0 0 8px 8px; padding: 4px;
+  }
+  .kaydir { max-height: 460px; overflow: auto; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  /* Dar ekranda sutunlar sikisinca aciklama metni sariyor ve satirlar
+     gereksiz yukseliyor (olculdu, 420px'te bir satir ~90px oluyordu).
+     Tablo zaten yatay kaydirilabilir bir kutunun icinde; alt genislik
+     verilince satirlar tek satir kaliyor, kullanici yana kaydiriyor. */
+  #s_tablo table { min-width: 880px; }
+  th, td { padding: 6px 9px; border-bottom: 1px solid #e8eaee; text-align: left; }
+  th {
+    position: sticky; top: 0; background: #eef0f3; font-weight: 600;
+    font-size: 12.5px; color: #333; border-bottom: 1px solid var(--cizgi);
+    white-space: nowrap; z-index: 1;
+  }
+  td.sayi, th.sayi { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.teyitli { background: var(--teyitli); }
+  tr.pekten  { background: var(--pekten); }
+  tr.dikkat  { background: var(--dikkat); }
+  tr.bosluk td { padding: 5px; border: none; }
+  tr.toplam td { font-weight: 700; border-top: 1px solid #b8bcc4; }
+  tr.sonuc td { font-weight: 700; background: var(--sonuc); font-size: 14.5px; }
+
+  #tutanak_metni, #uyari_kutusu {
+    white-space: pre-wrap; word-wrap: break-word; margin: 0; padding: 12px 14px;
+  }
+  #tutanak_metni { font: 15px/1.6 "Segoe UI", system-ui, sans-serif; }
+  #uyari_kutusu { font: 13px/1.55 Consolas, "Courier New", monospace; }
+  #uyari_kutusu .kotu { color: var(--kirmizi); font-weight: 600; }
+
+  .dugmeler { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+  .dugmeler .sag { margin-left: auto; }
+  .kutucuk { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--soluk); }
+
+  /* --- durum cubugu ------------------------------------------------------ */
+  #durum {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: #262a31; color: #eef0f3; font-size: 13px;
+    padding: 9px 18px; border-top: 1px solid #000;
+  }
+  #durum .sayfa { display: flex; gap: 10px; align-items: baseline; }
+  #durum b { color: #9fc2ee; font-weight: 600; white-space: nowrap; }
+  #durum.hata { background: #6d1a15; }
+  #durum.hata b { color: #ffb4ad; }
+
+  /* --- ortu (asgari ucret tablosu / uyari) ------------------------------- */
+  .ortu {
+    position: fixed; inset: 0; background: rgba(20, 22, 26, 0.5); z-index: 40;
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .ortu > div {
+    background: #fff; border-radius: 9px; padding: 20px 22px; max-width: 640px;
+    width: 100%; max-height: 82vh; overflow: auto;
+  }
+  .ortu h3 { margin: 0 0 10px; font-size: 17px; }
+
+  .yok { display: none !important; }
+
+  #kurulum_hatasi {
+    background: #fdecea; border: 1px solid #f0b4ae; color: #7a1c14;
+    padding: 14px 16px; border-radius: 8px; margin: 14px 0;
+  }
+  #kurulum_hatasi ul { margin: 8px 0 0 18px; }
+</style>
+</head>
+<body>
+<div class="sayfa">
+
+  <header>
+    <h1>Maaş Haczi — İşveren Sorumluluk Hesabı</h1>
+    <p>İİK 355-356 · maaş haciz müzekkeresine uymayan işverenin kesmesi gerekip
+       kesmediği tutar</p>
+  </header>
+
+  <div class="mahremiyet">
+    <b>Dosya bu bilgisayardan çıkmıyor.</b> SGK hizmet dökümü hiçbir yere
+    yüklenmiyor, hiçbir sunucuya gönderilmiyor. Hesap tamamen tarayıcının
+    içinde yapılıyor; sayfayı kapattığında geriye hiçbir şey kalmıyor.
+    İnternet varsa açılışta yalnızca asgari ücret tablosunun güncelini okur —
+    senin dosyandan hiçbir şey gönderilmez. İnternet olmadan da çalışır.
+  </div>
+
+  <div id="tablo_kaynagi" class="tablo-kaynagi">Asgari ücret tablosu yükleniyor…</div>
+
+  <div id="kurulum_hatasi" class="yok"></div>
+
+  <!-- ================= 1. BILGILER ================= -->
+  <div class="kart">
+    <h2>1 · Bilgileri gir</h2>
+
+    <div class="dosya" id="birak_alani">
+      <button type="button" class="dosyasec" id="dosya_dugme">SGK hizmet dökümünü seç…</button>
+      <input type="file" id="dosya_girdi" accept=".xls,.xlsx" class="yok">
+      <span class="ad" id="dosya_adi">Dosya seçilmedi — buraya sürükleyip
+        bırakabilirsin de (.xls / .xlsx)</span>
+    </div>
+
+    <div class="satir" style="margin-top:14px">
+      <div class="alan">
+        <label for="teblig">Müzekkere tebliğ tarihi</label>
+        <input type="text" id="teblig" class="dar" placeholder="17.11.2025" autocomplete="off">
+      </div>
+      <div class="alan">
+        <label for="karar">Karar (tespit) tarihi</label>
+        <input type="text" id="karar" class="dar" autocomplete="off">
+      </div>
+      <div class="alan">
+        <label for="borc">Dosya borcu (TL)</label>
+        <input type="text" id="borc" class="dar" placeholder="45.678,92" autocomplete="off">
+      </div>
+      <div class="alan genis">
+        <label for="kusur">İşverenin kusuru</label>
+        <select id="kusur">
+          <option value="cevap-yok">Müzekkereye cevap vermedi</option>
+          <option value="kesinti-yok">Cevap verdi, kesinti yapmadı</option>
+        </select>
+      </div>
+    </div>
+
+    <p class="ipucu">
+      Maaş sorulmuyor — her ayın ücreti SGK hizmet dökümündeki kazanç (PEK)
+      sütunundan okunuyor  ·  Dosya borcu boşsa üst sınır uygulanmaz  ·
+      İşverenin kusuru sadece tutanak cümlesini değiştirir, hesabı değiştirmez
+    </p>
+
+    <div class="satir" style="margin-top:6px">
+      <div class="alan genis">
+        <label for="isveren">İşveren (işyeri sicil no)</label>
+        <select id="isveren"></select>
+      </div>
+      <div class="alan" style="padding-bottom:7px">
+        <span class="ipucu" style="margin:0">* = tebliğ ayında kaydı var</span>
+      </div>
+    </div>
+
+    <button type="button" class="ana" id="hesapla_dugme">HESAPLA</button>
+  </div>
+
+  <!-- ================= 2. TUTANAK BILGILERI ================= -->
+  <div class="kart">
+    <h2>2 · Tutanak bilgileri (Word çıktısı için, isteğe bağlı)</h2>
+    <div class="izgara">
+      <div class="alan"><label for="b_il">İl</label>
+        <input type="text" id="b_il" autocomplete="off" value="Konya"></div>
+      <div class="alan"><label for="b_daire">İcra dairesi</label>
+        <input type="text" id="b_daire" autocomplete="off"></div>
+      <div class="alan"><label for="b_dosya_yil">Dosya no</label>
+        <div class="dosyano">
+          <input type="text" id="b_dosya_yil" class="yil" placeholder="2025"
+                 inputmode="numeric" autocomplete="off">
+          <span class="egik">/</span>
+          <input type="text" id="b_dosya_sira" class="sira" placeholder="10000"
+                 autocomplete="off">
+        </div></div>
+      <div class="alan"><label for="b_borclu">Borçlu adı</label>
+        <input type="text" id="b_borclu" autocomplete="off"></div>
+      <div class="alan"><label for="b_isveren_adi">İşveren unvanı</label>
+        <input type="text" id="b_isveren_adi" autocomplete="off"></div>
+      <div class="alan"><label for="b_personel">İşlemi yapacak personel</label>
+        <input type="text" id="b_personel" autocomplete="off"></div>
+      <div class="alan"><label for="b_imza_ad">İmza — ad</label>
+        <input type="text" id="b_imza_ad" autocomplete="off"></div>
+      <div class="alan"><label for="b_imza_unvan">İmza — unvan</label>
+        <input type="text" id="b_imza_unvan" autocomplete="off"></div>
+      <div class="alan"><label for="b_imza_sicil">İmza — sicil</label>
+        <input type="text" id="b_imza_sicil" autocomplete="off"></div>
+    </div>
+    <p class="ipucu">
+      Word’e giderken: İl ve daire BÜYÜK harfe çevrilir  ·  İcra dairesine
+      sadece “3” yazman yeter → “3. İCRA DAİRESİ”  ·  ad “Ahmet YILMAZ” olur
+      (son kelime = soyad)
+    </p>
+  </div>
+
+  <!-- ================= SONUC ================= -->
+  <div class="sekmeler">
+    <button type="button" class="secili" data-sekme="s_tablo">Tablo</button>
+    <button type="button" data-sekme="s_metin">Tutanak metni</button>
+    <button type="button" data-sekme="s_uyari">Uyarılar</button>
+  </div>
+  <div class="sekme_govde">
+    <div id="s_tablo" class="kaydir">
+      <table>
+        <thead><tr>
+          <th>Ay</th>
+          <th class="sayi">Gün</th>
+          <th class="sayi">SGK kazancı (aylık brüt)</th>
+          <th class="sayi">Esas alınan net maaş</th>
+          <th class="sayi">1/4</th>
+          <th class="sayi">Tutar (TL)</th>
+          <th>Açıklama</th>
+        </tr></thead>
+        <tbody id="tablo_govde">
+          <tr><td colspan="7" style="color:#5f6672;padding:16px">
+            Henüz hesap yok — dökümü seç, tarihleri gir, HESAPLA’ya bas.
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div id="s_metin" class="kaydir yok"><div id="tutanak_metni">—</div></div>
+    <div id="s_uyari" class="kaydir yok"><div id="uyari_kutusu">—</div></div>
+  </div>
+
+  <div class="dugmeler">
+    <button type="button" id="kopyala_dugme">Metni kopyala</button>
+    <button type="button" id="word_dugme">Word’e aktar</button>
+    <button type="button" id="excel_dugme">Excel’e aktar</button>
+    <label class="kutucuk">
+      <input type="checkbox" id="ek_kutusu">
+      Word’e hesap dökümü ekini de koy (2. sayfa)
+    </label>
+    <button type="button" class="sag" id="ayarlar_dugme">Asgari ücret tablosu</button>
+  </div>
+
+</div><!-- /sayfa -->
+
+<div id="durum"><div class="sayfa"><b>Durum:</b><span id="durum_metni">Yükleniyor…</span></div></div>
+
+<!-- Kutuphaneler YEREL (adliye agi CDN'i engelleyebilir) -->
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<!-- ayarlar.json'un gomulu kopyasi: file:// altinda fetch calismiyor -->
+<script src="ayarlar_veri.js"></script>
+<!-- Hesap zinciri: sira onemli (net_maas -> desimal, hesap -> yuvarla+net_maas) -->
+<script src="desimal.js"></script>
+<script src="yuvarla.js"></script>
+<script src="net_maas.js"></script>
+<script src="hesap.js"></script>
+<script src="dokum_oku.js"></script>
+<script src="disa_aktar.js"></script>
+
+<script>
+"use strict";
+(function () {
+
+  // ----------------------------------------------------------------- durum
+  var S = {
+    kayitlar: [],
+    kisi: "",
+    okuma_uyarilari: [],
+    isverenler: [],
+    sonuc: null,
+    ayarlar: null,
+    dosya_adi: "",
+    tablo_kaynagi: "gömülü",   // "gömülü" ya da tablonun geldigi kaynagin adi
+    guncelleme: null,          // internetten tablo kontrolu surerken Promise
+    cevrimici_notlar: [],      // her kaynaktan ne geldi (ekranda da yaziyor)
+    ilk_durum: "",
+    temel: null,               // resmi tablo (internetten ya da gomulu), ham hali
+    ayarlar_resmi: null,       // ayni tablo, elle girisler EKLENMEMIS
+    elle_kullanilan: [],       // tabloya giren elle donemler ("2027-01")
+    elle_ezilen: [],           // resmi tablo gelince kullanilmayan elle girisler (mesaj)
+    elle_red: "",              // elle girisler tabloyla celisiyorsa sebep
+    elle_depo_hatasi: "",      // tarayici kayit tutamiyorsa
+    kutu: ["", "", "", ""],    // tablo kaynagi kutusunun son icerigi
+  };
+
+  function E(id) { return document.getElementById(id); }
+
+  function durum(metin, hata) {
+    E("durum_metni").textContent = metin;
+    E("durum").className = hata ? "hata" : "";
+  }
+
+  function hataGoster(baslik, e) {
+    var m = (e && e.message) ? e.message : String(e);
+    durum(baslik + ": " + m, true);
+    uyariPenceresi(baslik, m);
+  }
+
+  // ------------------------------------------------- yukleme kontrolu
+  // SESSIZ BASARISIZLIK YASAK: bir <script src> yuklenmezse sayfa acilir ama
+  // hicbir sey calismaz. Once bunu yuksek sesle soyle.
+  var GEREKENLER = [
+    ["XLSX", "lib/xlsx.full.min.js"], ["JSZip", "lib/jszip.min.js"],
+    ["AYARLAR_VERI", "ayarlar_veri.js"], ["Desimal", "desimal.js"],
+    ["Yuvarla", "yuvarla.js"], ["NetMaas", "net_maas.js"],
+    ["Hesap", "hesap.js"], ["DokumOku", "dokum_oku.js"],
+    ["DisaAktar", "disa_aktar.js"]
+  ];
+
+  function yuklemeyiKontrolEt() {
+    var eksik = [];
+    for (var i = 0; i < GEREKENLER.length; i++) {
+      if (typeof window[GEREKENLER[i][0]] === "undefined") eksik.push(GEREKENLER[i][1]);
+    }
+    if (!eksik.length) return true;
+    var k = E("kurulum_hatasi");
+    k.className = "";
+    k.innerHTML = "<b>Program eksik yüklendi — hesap yapılamaz.</b>" +
+      "<div>Aşağıdaki dosyalar bu sayfanın yanında bulunamadı. " +
+      "Klasörün tamamını (lib/ dahil) kopyaladığından emin ol — ya da " +
+      "bunun yerine tek başına çalışan <b>Maas Haczi.html</b> dosyasını " +
+      "kullan; yanına hiçbir şey kopyalamak gerekmez.</div><ul></ul>";
+    var ul = k.querySelector("ul");
+    eksik.forEach(function (ad) {
+      var li = document.createElement("li");
+      li.textContent = ad;
+      ul.appendChild(li);
+    });
+    durum("Eksik dosya: " + eksik.join(", "), true);
+    return false;
+  }
+
+  // ------------------------------------------------------------ ortu/pencere
+  function ortuKapat() {
+    var o = document.querySelector(".ortu");
+    if (o) o.remove();
+  }
+
+  function ortuAc(baslik, govdeKur) {
+    ortuKapat();
+    var ortu = document.createElement("div");
+    ortu.className = "ortu";
+    var ic = document.createElement("div");
+    var h = document.createElement("h3");
+    h.textContent = baslik;
+    ic.appendChild(h);
+    govdeKur(ic);
+    var kapat = document.createElement("button");
+    kapat.textContent = "Kapat";
+    kapat.style.marginTop = "14px";
+    kapat.onclick = ortuKapat;
+    ic.appendChild(kapat);
+    ortu.appendChild(ic);
+    ortu.addEventListener("click", function (ev) { if (ev.target === ortu) ortuKapat(); });
+    document.body.appendChild(ortu);
+    kapat.focus();
+  }
+
+  function uyariPenceresi(baslik, metin) {
+    ortuAc(baslik, function (ic) {
+      var p = document.createElement("p");
+      p.style.whiteSpace = "pre-wrap";
+      p.textContent = metin;
+      ic.appendChild(p);
+    });
+  }
+
+  // ----------------------------------------------------------------- ayarlar
+  function _sonDonemMetni(ayarlar) {
+    var son = ayarlar.donemler[ayarlar.donemler.length - 1];
+    var b = son.yil + "-" + (son.ay < 10 ? "0" : "") + son.ay;
+    return "en son dönem " + (son.ay < 10 ? "0" : "") + son.ay + "/" + son.yil +
+      (S.elle_kullanilan.indexOf(b) >= 0 ? " (ELLE GİRİLDİ)" : "") +
+      ", net " + Hesap.tl(son.net) + " TL, 1/4 = " + Hesap.tl(son.ceyrek) + " TL";
+  }
+
+  function ayarlarDurumu() {
+    durum("Asgari ücret tablosu yüklendi — " + _sonDonemMetni(S.ayarlar) +
+      ".  SGK hizmet dökümünü seçerek başla.");
+    S.ilk_durum = E("durum_metni").textContent;
+  }
+
+  function ayarlariYukle() {
+    try {
+      tabloyuKur(AYARLAR_VERI);
+      ayarlarDurumu();
+    } catch (e) {
+      hataGoster("Asgari ücret tablosu okunamadı", e);
+    }
+  }
+
+  // -------------------------------- asgari ucret: internetten guncelleme
+  // NEDEN (11.09.2026, Ertugrul'un istegi): flasa giden tek dosyanin
+  // (web/tek_dosya_uret.js) icindeki tablo, uretildigi anin kopyasi; yeni
+  // asgari ucret gelince flastaki dosya eskide kalirdi. Artik acilista
+  // tablonun GUNCELI internetten okunuyor. Kaynak depodaki ayarlar.json --
+  // onu her gun GitHub'in kendi isi Bakanlik sayfasindan tazeliyor
+  // (veri-guncelle.yml); elle duzeltme de oraya yapiliyor.
+  //
+  // OLCULDU (11.09.2026, Chromium): file:// ile acilan sayfa bu uc adresten
+  // fetch EDEBILIYOR -- yasak olan YEREL dosya okumak, internet degil.
+  // Adliye agi github.io'yu acmadi; jsDelivr baska bir sirket. O yuzden ucu
+  // AYNI ANDA deneniyor ve en yeni donemi olan seciliyor.
+  //
+  // GUVENLIK: gelen tablo KORU KORUNE KULLANILMAZ. Kurum agi "erisim
+  // engellendi" sayfasini 200 ile dondurebilir, dosya yarim gelebilir.
+  // tabloyuDenetle() tutarsizlikta REDDEDER; o zaman dosyanin icindeki
+  // tablo kalir ve bu ekrana yazilir -- sessiz degil.
+  //
+  // MAHREMIYET: yalnizca bu uc sabit adrese, sayfa acilirken GET gider. SGK
+  // dokumunden hicbir sey gonderilmez; dokum secildikten sonra hic istek
+  // cikmaz (web/kiyas_cevrimici.js olcuyor).
+  var CEVRIMICI_KAYNAKLAR = [
+    ["GitHub", "https://raw.githubusercontent.com/Ertugrul2442/maas-haczi/main/ayarlar.json"],
+    ["GitHub Pages", "https://ertugrul2442.github.io/maas-haczi/ayarlar.json"],
+    ["jsDelivr", "https://cdn.jsdelivr.net/gh/Ertugrul2442/maas-haczi@main/ayarlar.json"]
+  ];
+  // Olculdu: GitHub'in ham adresi ilk istekte 7,8 sn surdu. Kaynaklar ayni
+  // anda denendigi icin en kotu bekleme tek kaynagin suresi kadar.
+  var CEVRIMICI_SURE_MS = 10000;
+
+  function _donemYaz(b) { return b.slice(5, 7) + "/" + b.slice(0, 4); }
+  function _sonBaslangic(veri) { return veri.donemler[veri.donemler.length - 1].baslangic; }
+  function _sayiMi(x) { return typeof x === "number" && isFinite(x); }
+
+  // Internetten gelen tabloyu denetler. Sorun varsa sebebini (insanin
+  // okuyacagi dille) dondurur, yoksa null. `gomulu`: bu dosyanin icindeki
+  // tablo (AYARLAR_VERI).
+  function tabloyuDenetle(veri, gomulu) {
+    if (!veri || typeof veri !== "object" || !Array.isArray(veri.donemler) ||
+        !veri.donemler.length) {
+      return "gelen şey asgari ücret tablosu değil";
+    }
+    function vs(x, v) { return x === undefined ? v : x; }
+    if (vs(veri.oran, 0.25) !== vs(gomulu.oran, 0.25) ||
+        vs(veri.ay_gun, 30) !== vs(gomulu.ay_gun, 30)) {
+      return "kesinti oranı ya da ay gün sayısı değişmiş — bu sürüm o " +
+        "değişikliği bilmiyor, programın yenisi gerekiyor";
+    }
+    var oran = vs(veri.oran, 0.25), onceki = null, i, d, ad;
+    for (i = 0; i < veri.donemler.length; i++) {
+      d = veri.donemler[i];
+      if (!d || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(d.baslangic))) {
+        return (i + 1) + ". dönemin tarihi bozuk";
+      }
+      ad = _donemYaz(d.baslangic);
+      if (!_sayiMi(d.net) || d.net <= 0) return ad + ": net ücret geçersiz";
+      if ("brut" in d && (!_sayiMi(d.brut) || d.net >= d.brut || d.net < d.brut * 0.6)) {
+        return ad + ": net ile brüt birbirini tutmuyor";
+      }
+      // 1/4 elle yaziliyor ve daire tutarli yuvarlamiyor (CLAUDE.md tuzak 2):
+      // bir kurus fark normal, fazlasi degil.
+      if ("ceyrek" in d && (!_sayiMi(d.ceyrek) || Math.abs(d.ceyrek - d.net * oran) > 0.011)) {
+        return ad + ": 1/4 tutarı net ücretle uyuşmuyor";
+      }
+      if (onceki) {
+        if (d.baslangic <= onceki.baslangic) return ad + ": dönemler sırasız";
+        if (d.net < onceki.net) return ad + ": net ücret bir önceki dönemden düşük";
+        if (d.net > onceki.net * 3) return ad + ": net ücret bir önceki dönemin 3 katından fazla";
+      }
+      onceki = d;
+    }
+    var olanlar = {};
+    veri.donemler.forEach(function (x) { olanlar[x.baslangic] = true; });
+    for (i = 0; i < gomulu.donemler.length; i++) {
+      if (!olanlar[gomulu.donemler[i].baslangic]) {
+        return _donemYaz(gomulu.donemler[i].baslangic) +
+          " dönemi internetteki tabloda yok (tablo eksik ya da eski)";
+      }
+    }
+    try { Hesap.Ayarlar.kur(veri); } catch (e) { return "tablo yüklenemedi: " + e.message; }
+    return null;
+  }
+
+  function tabloFarki(eski, yeni) {
+    var eskiler = {}, eklenen = [], degisen = [];
+    eski.donemler.forEach(function (d) { eskiler[d.baslangic] = d; });
+    yeni.donemler.forEach(function (d) {
+      var e = eskiler[d.baslangic];
+      if (!e) eklenen.push(d.baslangic);
+      else if (e.net !== d.net || e.ceyrek !== d.ceyrek || e.brut !== d.brut) degisen.push(d.baslangic);
+    });
+    return { eklenen: eklenen, degisen: degisen };
+  }
+
+  // Tek kaynaktan getirir. Hic reddetmez: {ad, veri} ya da {ad, hata}.
+  function _getir(kaynak) {
+    var ad = kaynak[0], saat;
+    var iptal = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    var sure = new Promise(function (_, red) {
+      saat = setTimeout(function () {
+        red(new Error("zaman aşımı (" + CEVRIMICI_SURE_MS / 1000 + " sn)"));
+        if (iptal) iptal.abort();
+      }, CEVRIMICI_SURE_MS);
+    });
+    var istek = fetch(kaynak[1], { cache: "no-store", signal: iptal ? iptal.signal : undefined })
+      .then(function (r) {
+        if (!r.ok) throw new Error("sunucu " + r.status + " döndürdü");
+        return r.text();
+      })
+      .then(function (metin) {
+        try { return JSON.parse(metin); } catch (e) {
+          throw new Error("gelen şey tablo değil (kurum ağının engelleme sayfası olabilir)");
+        }
+      });
+    return Promise.race([istek, sure]).then(
+      function (veri) { clearTimeout(saat); return { ad: ad, veri: veri }; },
+      function (e) {
+        clearTimeout(saat);
+        var m = (e && e.message) || String(e);
+        // Tarayici ag hatasini Ingilizce ve bilgisiz veriyor ("Failed to fetch").
+        if (e && e.name === "TypeError") m = "ulaşılamadı (internet yok ya da adres engelli)";
+        return { ad: ad, hata: m };
+      });
+  }
+
+  // Butun metin textContent ile yaziliyor: hata metinleri disaridan gelen
+  // veriden turemis olabilir, HTML olarak basilmamali.
+  function kaynakYaz(sinif, kalin, metin, ayrinti) {
+    S.kutu = [sinif, kalin, metin, ayrinti];
+    kutuyuCiz();
+  }
+
+  // Kutuyu S.kutu'dan ve elle giris durumundan yeniden cizer. Elle giris
+  // kaydedilince/silinince de cagriliyor.
+  function kutuyuCiz() {
+    var a = S.kutu, k = E("tablo_kaynagi");
+    k.className = "tablo-kaynagi" + (a[0] ? " " + a[0] : "");
+    k.textContent = "";
+    if (a[1]) {
+      var b = document.createElement("b");
+      b.textContent = a[1];
+      k.appendChild(b);
+    }
+    k.appendChild(document.createTextNode(a[2]));
+    if (a[3]) {
+      var s = document.createElement("small");
+      s.textContent = a[3];
+      k.appendChild(s);
+    }
+    var satirlar = [];
+    if (S.elle_kullanilan.length) {
+      var elle = elleOku();
+      satirlar.push("✎ ELLE GİRİLEN asgari ücret kullanılıyor: " +
+        S.elle_kullanilan.map(function (bs) {
+          var e = elle.filter(function (x) { return x.baslangic === bs; })[0];
+          return _donemYaz(bs) + (e ? " (net " + Hesap.tl(e.net) + " TL, 1/4 = " +
+            Hesap.tl(e.ceyrek) + " TL)" : "");
+        }).join(", ") + " — resmi tablodan gelmedi, bu bilgisayarda kayıtlı.");
+    }
+    S.elle_ezilen.forEach(function (m) { satirlar.push(m); });
+    if (S.elle_red) {
+      satirlar.push("Elle girilen asgari ücret KULLANILMADI: " + S.elle_red +
+        " — aşağıdaki düğmeyle düzelt ya da sil.");
+    }
+    if (S.elle_depo_hatasi) satirlar.push(S.elle_depo_hatasi);
+    satirlar.forEach(function (m) {
+      var d = document.createElement("div");
+      d.className = "elle-satiri";
+      d.textContent = m;
+      k.appendChild(d);
+    });
+    var dugme = document.createElement("button");
+    dugme.type = "button";
+    dugme.id = "elle_dugme";
+    dugme.className = "elle-dugme";
+    dugme.textContent = "Asgari ücreti elle gir / düzelt";
+    dugme.onclick = elleGirisPenceresi;
+    k.appendChild(dugme);
+  }
+
+  function cevrimiciGuncelle() {
+    if (typeof fetch === "undefined" || typeof Promise === "undefined") {
+      kaynakYaz("yedek", "Asgari ücret tablosu internetten kontrol edilemedi",
+        " — bu tarayıcı desteklemiyor. Dosyanın içindeki tablo kullanılıyor (" +
+        _sonDonemMetni(S.ayarlar_resmi) + ").", "");
+      return null;
+    }
+    kaynakYaz("", "", "Asgari ücret tablosunun güncel hâli internetten kontrol ediliyor…", "");
+    return Promise.all(CEVRIMICI_KAYNAKLAR.map(_getir)).then(function (sonuclar) {
+      var gecerli = [], notlar = [];
+      sonuclar.forEach(function (s) {
+        if (s.hata) { notlar.push(s.ad + ": " + s.hata); return; }
+        var red = tabloyuDenetle(s.veri, AYARLAR_VERI);
+        if (red) { notlar.push(s.ad + ": REDDEDİLDİ — " + red); return; }
+        gecerli.push(s);
+        notlar.push(s.ad + ": tamam (en son dönem " + _donemYaz(_sonBaslangic(s.veri)) + ")");
+      });
+      S.cevrimici_notlar = notlar;
+      var ayrinti = notlar.join(" · ");
+
+      if (!gecerli.length) {
+        kaynakYaz("yedek", "İnternetteki güncel tabloya ulaşılamadı",
+          " — bu dosyanın içindeki tablo kullanılıyor (" + _sonDonemMetni(S.ayarlar_resmi) +
+          "). Yeni asgari ücret açıklandıysa aşağıdaki düğmeyle elle gir; " +
+          "girmezsen program Uyarılar'da ayrıca bağırır.", ayrinti);
+        return;
+      }
+      // En yeni donemi olan kazanir. Esitlikte liste sirasi: GitHub'in ham
+      // adresi en taze (5 dk), jsDelivr en bayat (12 saate kadar, olculdu).
+      var secilen = gecerli[0];
+      gecerli.forEach(function (s) {
+        if (_sonBaslangic(s.veri) > _sonBaslangic(secilen.veri)) secilen = s;
+      });
+      var fark = tabloFarki(AYARLAR_VERI, secilen.veri);
+      tabloyuKur(secilen.veri);   // elle girisler varsa onlari da ekler
+      S.tablo_kaynagi = secilen.ad;
+      if (fark.eklenen.length || fark.degisen.length) {
+        var ne = [];
+        if (fark.eklenen.length) ne.push(fark.eklenen.map(_donemYaz).join(", ") + " eklendi");
+        if (fark.degisen.length) ne.push(fark.degisen.map(_donemYaz).join(", ") + " düzeltildi");
+        kaynakYaz("guncel", "Asgari ücret tablosu internetten GÜNCELLENDİ (" + secilen.ad + ")",
+          ": " + ne.join(", ") + ". Şimdi " + _sonDonemMetni(S.ayarlar_resmi) + ".", ayrinti);
+      } else {
+        kaynakYaz("guncel", "Asgari ücret tablosu güncel",
+          " — internetten kontrol edildi (" + secilen.ad + "), " +
+          _sonDonemMetni(S.ayarlar_resmi) + ".", ayrinti);
+      }
+      // Kullanici henuz bir sey yapmadiysa acilis mesajini tazele; yaptiysa
+      // onun durumunu ezme.
+      if (E("durum_metni").textContent === S.ilk_durum) ayarlarDurumu();
+    });
+  }
+
+  function cevrimiciBaslat() {
+    var g = cevrimiciGuncelle();
+    if (!g) return;
+    S.guncelleme = g.then(
+      function () { S.guncelleme = null; },
+      function (e) {
+        S.guncelleme = null;
+        kaynakYaz("yedek", "Tablo kontrolünde beklenmedik hata",
+          ": " + ((e && e.message) || e) + " — dosyanın içindeki tablo kullanılıyor.", "");
+      });
+  }
+
+  // ---------------------------------- asgari ucret: ELLE girilen donemler
+  // NEDEN (11.09.2026, Ertugrul): tablo internetten gelemezse (adliye agi
+  // GitHub'i engelliyor olabilir) kullanici yeni yilin asgari ucretini ELLE
+  // girebilsin; girdigi rakam onaydan sonra saklansin, her acilista
+  // yuklensin, yanlis girdiyse duzeltilip silinebilsin.
+  //
+  // NEREDE: tarayicinin localStorage'i -- tarayici flastaki dosyanin icine
+  // YAZAMAZ, tek kalici yer bu. OLCULDU (Chromium, kalici profil): tarayici
+  // tamamen kapatilip acilinca kayit DURUYOR; dosya baska klasorden, baska
+  // adla acilinca da GORUNUYOR (file:// kokeni tek). Flasin E: ya da F:
+  // olmasi fark etmez.
+  // SINIR: kayit o BILGISAYARIN o TARAYICISINDA. Chrome'da girilen Edge'de
+  // yok. Tarayici "cikista verileri sil" ayarindaysa kayit gider; o zaman
+  // kutuda elle donem gorunmez, tablo eskiyse Uyarilar'da bagirir.
+  //
+  // ONCELIK: RESMI tablo (internetten ya da dosyanin icinden) HER ZAMAN once
+  // gelir. Elle giris yalniz resmi tabloda OLMAYAN donemi doldurur; ayni
+  // donem resmi tabloya girince elle olan kullanilmaz, fark varsa ekrana
+  // yazilir. Elle giris de internetten gelen tablo gibi tabloyuDenetle()'den
+  // gecer; celisirse KULLANILMAZ ve sebebi yazilir.
+  var ELLE_ANAHTAR = "maas_haczi.elle_asgari_ucret";
+  var elleBellek = null;   // localStorage yoksa: yalniz bu acilisla sinirli yedek
+
+  function elleOku() {
+    if (elleBellek) return elleBellek.slice();
+    S.elle_depo_hatasi = "";
+    try {
+      var ham = window.localStorage.getItem(ELLE_ANAHTAR);
+      var liste = ham ? JSON.parse(ham) : [];
+      if (!Array.isArray(liste)) throw new Error("kayıt biçimi bozuk");
+      return liste.filter(function (e) {
+        var iyi = e && /^\d{4}-(0[1-9]|1[0-2])$/.test(String(e.baslangic)) &&
+          _sayiMi(e.net) && _sayiMi(e.brut) && _sayiMi(e.ceyrek);
+        if (!iyi) S.elle_depo_hatasi = "Kayıtlı elle girişlerden biri bozuktu, kullanılmadı.";
+        return iyi;
+      });
+    } catch (e) {
+      S.elle_depo_hatasi = "Kayıtlı elle girişler okunamadı (" + e.message + ").";
+      return [];
+    }
+  }
+
+  function elleYaz(liste) {
+    try {
+      window.localStorage.setItem(ELLE_ANAHTAR, JSON.stringify(liste));
+      elleBellek = null;
+      S.elle_depo_hatasi = "";
+      return true;
+    } catch (e) {
+      elleBellek = liste.slice();
+      S.elle_depo_hatasi = "Bu tarayıcı kayıt tutmaya izin vermiyor: elle girilen " +
+        "asgari ücret SADECE bu açılışta geçerli, sayfa kapanınca kaybolur.";
+      return false;
+    }
+  }
+
+  function _donemSirala(a, b) { return a.baslangic < b.baslangic ? -1 : (a.baslangic > b.baslangic ? 1 : 0); }
+
+  // Resmi tabloyu (temel) kurar, elle girisleri ekler, S.ayarlar'i yazar.
+  function tabloyuKur(temel) {
+    S.temel = temel;
+    S.ayarlar_resmi = Hesap.Ayarlar.kur(temel);
+    var elle = elleOku();
+    var veri = JSON.parse(JSON.stringify(temel));
+    var resmi = {}, kullanilan = [], ezilen = [];
+    veri.donemler.forEach(function (d) { resmi[d.baslangic] = d; });
+    elle.forEach(function (e) {
+      var r = resmi[e.baslangic];
+      if (r) {
+        var ayni = r.net === e.net && r.brut === e.brut && (!("ceyrek" in r) || r.ceyrek === e.ceyrek);
+        ezilen.push("Elle girdiğin " + _donemYaz(e.baslangic) + " artık resmi tabloda var" +
+          (ayni ? ", rakam da aynı — elle kaydı silebilirsin." :
+           "; RESMİ rakam kullanılıyor (resmi net " + Hesap.tl(r.net) + " TL, senin girdiğin " +
+           Hesap.tl(e.net) + " TL)."));
+        return;
+      }
+      veri.donemler.push({ baslangic: e.baslangic, net: e.net, ceyrek: e.ceyrek, brut: e.brut });
+      kullanilan.push(e.baslangic);
+    });
+    veri.donemler.sort(_donemSirala);
+    S.elle_red = "";
+    if (kullanilan.length) {
+      var red = tabloyuDenetle(veri, temel);
+      if (red) { S.elle_red = red; kullanilan = []; veri = temel; }
+    }
+    S.elle_kullanilan = kullanilan;
+    S.elle_ezilen = ezilen;
+    S.ayarlar = Hesap.Ayarlar.kur(veri);
+  }
+
+  function _kurus(x) { return Math.round(x * 100); }
+  // Tam sayi (kurus) aritmetigi: 33030 * 0.85 float'ta 28075,4999.. cikip
+  // asagi kirpilinca 28.075,49 olurdu (resmisi 28.075,50).
+  function netOner(brut) { return Math.floor(_kurus(brut) * 85 / 100) / 100; }
+  function ceyrekOner(net) { return Math.floor(_kurus(net) / 4) / 100; }
+
+  // "33.030" gibi tek noktali ve noktadan sonra tam 3 haneli yazim
+  // BELIRSIZ sayiliyor. Hesap.para_coz artik bunu binlik okuyor (33.030 TL;
+  // 10.11.2026'ya kadar 33,03 okuyordu). Asgari ucret formu BILEREK daha
+  // kati kaliyor: yanlis okuma resmi tabloyu bin kat bozar -- sor, tahmin etme.
+  function elleSayi(ad, metin) {
+    var m = String(metin || "").replace(/\s|TL/g, "");
+    if (!m) throw new Error(ad + " boş.");
+    if (/^\d{1,3}(\.\d{3})+$/.test(m)) {
+      throw new Error(ad + " '" + metin + "' belirsiz — nokta binlik ayırıcı mı, kuruş mu? " +
+        "Kuruşuyla birlikte yaz: " + m + ",00");
+    }
+    var x = Hesap.para_coz(m);
+    if (!_sayiMi(x) || x <= 0) throw new Error(ad + " sıfırdan büyük bir tutar olmalı.");
+    return _kurus(x) / 100;
+  }
+
+  function elleDonemCoz(metin) {
+    var s = String(metin || "").trim(), m, yil, ay;
+    if ((m = s.match(/^(\d{1,2})\s*[\/.\-]\s*(\d{4})$/))) { ay = +m[1]; yil = +m[2]; }
+    else if ((m = s.match(/^(\d{4})\s*-\s*(\d{1,2})$/))) { yil = +m[1]; ay = +m[2]; }
+    if (!m || ay < 1 || ay > 12 || yil < 2000 || yil > 2100) {
+      throw new Error("Dönem anlaşılamadı — ay/yıl olarak yaz, örnek: 01/2027");
+    }
+    return yil + "-" + (ay < 10 ? "0" : "") + ay;
+  }
+
+  // Tablo degisti: kutuyu tazele, ekranda sonuc varsa yeniden hesapla.
+  function elleSonrasi(mesaj) {
+    kutuyuCiz();
+    var yeniden = !!S.sonuc;
+    if (yeniden) hesaplaIstek();
+    durum(mesaj + (S.elle_depo_hatasi ? " DİKKAT: " + S.elle_depo_hatasi :
+      " Bu bilgisayarda saklanıyor, her açılışta kullanılacak.") +
+      (yeniden ? " Ekrandaki sonuç yeni tabloyla yeniden hesaplandı." : ""));
+  }
+
+  function elleGirisPenceresi() {
+    ortuAc("Asgari ücreti elle gir", function (ic) {
+      var p = document.createElement("p");
+      p.className = "ipucu";
+      p.textContent = "Program asgari ücreti önce internetten almaya çalışır. " +
+        "Alamazsa yeni dönemi buradan gir: Çalışma Bakanlığı'nın açıkladığı brüt " +
+        "asgari ücreti yaz, net ve 1/4 kendiliğinden önerilir (istersen değiştir). " +
+        "Girdiğin rakam bu bilgisayarda, bu tarayıcıda saklanır ve her açılışta " +
+        "kullanılır. Aynı dönem resmi tabloya (internetten ya da programın içinden) " +
+        "girerse resmi rakam kullanılır.";
+      ic.appendChild(p);
+      var P = { liste: document.createElement("div"), form: document.createElement("div") };
+      P.form.className = "elle-form";
+      ic.appendChild(P.liste);
+      ic.appendChild(P.form);
+      elleListeCiz(P);
+      elleFormCiz(P, null);
+    });
+  }
+
+  function _dugme(id, metin, sinif) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.id = id;
+    b.textContent = metin;
+    if (sinif) b.className = sinif;
+    return b;
+  }
+
+  function elleListeCiz(P) {
+    var L = P.liste, kayitlar = elleOku();
+    L.textContent = "";
+    var h = document.createElement("h4");
+    h.textContent = "Bu bilgisayarda kayıtlı elle girişler";
+    L.appendChild(h);
+    if (!kayitlar.length) {
+      var y = document.createElement("p");
+      y.className = "ipucu";
+      y.textContent = "Henüz yok.";
+      L.appendChild(y);
+      return;
+    }
+    var t = document.createElement("table");
+    t.innerHTML = "<thead><tr><th>Dönem</th><th class='sayi'>Brüt</th><th class='sayi'>Net</th>" +
+      "<th class='sayi'>1/4</th><th>Durum</th><th></th></tr></thead>";
+    var tb = document.createElement("tbody");
+    kayitlar.sort(_donemSirala).forEach(function (k) {
+      var tr = document.createElement("tr");
+      var resmide = S.temel.donemler.some(function (d) { return d.baslangic === k.baslangic; });
+      var dm = S.elle_kullanilan.indexOf(k.baslangic) >= 0 ? "kullanılıyor" :
+        (resmide ? "resmi rakam geldi, kullanılmıyor" : "KULLANILMIYOR — tabloyla çelişiyor");
+      [_donemYaz(k.baslangic), Hesap.tl(k.brut), Hesap.tl(k.net), Hesap.tl(k.ceyrek), dm]
+        .forEach(function (v, i) {
+          var td = document.createElement("td");
+          td.textContent = v;
+          if (i > 0 && i < 4) td.className = "sayi";
+          tr.appendChild(td);
+        });
+      var islem = document.createElement("td");
+      function islemleriCiz() {
+        islem.textContent = "";
+        var duz = _dugme("elle_duzelt_" + k.baslangic, "Düzelt");
+        duz.onclick = function () { elleFormCiz(P, k); };
+        var sil = _dugme("elle_sil_" + k.baslangic, "Sil");
+        sil.onclick = function () {
+          islem.textContent = "Silinsin mi? ";
+          var evet = _dugme("elle_sil_evet", "Evet, sil");
+          evet.onclick = function () {
+            elleYaz(elleOku().filter(function (x) { return x.baslangic !== k.baslangic; }));
+            tabloyuKur(S.temel);
+            ortuKapat();
+            elleSonrasi(_donemYaz(k.baslangic) + " için elle girilen asgari ücret silindi.");
+          };
+          var vazgec = _dugme("elle_sil_vazgec", "Vazgeç");
+          vazgec.onclick = islemleriCiz;
+          islem.appendChild(evet);
+          islem.appendChild(vazgec);
+        };
+        islem.appendChild(duz);
+        islem.appendChild(sil);
+      }
+      islemleriCiz();
+      tr.appendChild(islem);
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    L.appendChild(t);
+  }
+
+  function elleFormCiz(P, kayit) {
+    var f = P.form;
+    f.textContent = "";
+    var h = document.createElement("h4");
+    h.textContent = kayit ? _donemYaz(kayit.baslangic) + " dönemini düzelt" : "Yeni dönem ekle";
+    f.appendChild(h);
+    var satir = document.createElement("div");
+    satir.className = "satir";
+    function alan(id, etiket, deger) {
+      var d = document.createElement("div");
+      d.className = "alan";
+      var l = document.createElement("label");
+      l.htmlFor = id;
+      l.textContent = etiket;
+      var i = document.createElement("input");
+      i.type = "text";
+      i.id = id;
+      i.value = deger;
+      d.appendChild(l);
+      d.appendChild(i);
+      satir.appendChild(d);
+      return i;
+    }
+    var el = {
+      donem: alan("elle_donem", "Dönem başlangıcı (ay/yıl)", kayit ? _donemYaz(kayit.baslangic) : ""),
+      brut: alan("elle_brut", "Brüt asgari ücret (TL)", kayit ? Hesap.tl(kayit.brut) : ""),
+      net: alan("elle_net", "Net (brüt × 0,85)", kayit ? Hesap.tl(kayit.net) : ""),
+      ceyrek: alan("elle_ceyrek", "1/4 (net ÷ 4, aşağı kırpılır)", kayit ? Hesap.tl(kayit.ceyrek) : ""),
+    };
+    el.donem.placeholder = "01/2027";
+    f.appendChild(satir);
+    var mesaj = document.createElement("div");
+    mesaj.id = "elle_mesaj";
+    mesaj.className = "elle-mesaj";
+    f.appendChild(mesaj);
+    var dugmeler = document.createElement("div");
+    dugmeler.className = "satir";
+    dugmeler.style.marginTop = "10px";
+    var kaydet = _dugme("elle_kaydet", "Kaydet", "ana");
+    dugmeler.appendChild(kaydet);
+    f.appendChild(dugmeler);
+
+    // Net ve 1/4 kullanici elle degistirmedikce oneriden gelir.
+    var oto = {
+      net: !kayit || kayit.net === netOner(kayit.brut),
+      ceyrek: !kayit || kayit.ceyrek === ceyrekOner(kayit.net),
+    };
+    var onay085 = false;
+    function temizle() {
+      onay085 = false;
+      mesaj.textContent = "";
+      mesaj.className = "elle-mesaj";
+      kaydet.classList.remove("yok");
+      var eski = f.querySelector(".elle-onay-dugmeleri");
+      if (eski) eski.remove();
+    }
+    function ceyrekTazele() {
+      try { el.ceyrek.value = Hesap.tl(ceyrekOner(elleSayi("Net", el.net.value))); }
+      catch (e) { el.ceyrek.value = ""; }
+    }
+    el.brut.addEventListener("input", function () {
+      temizle();
+      if (oto.net) {
+        try { el.net.value = Hesap.tl(netOner(elleSayi("Brüt", el.brut.value))); }
+        catch (e) { el.net.value = ""; }
+      }
+      if (oto.ceyrek) ceyrekTazele();
+    });
+    el.net.addEventListener("input", function () { temizle(); oto.net = false; if (oto.ceyrek) ceyrekTazele(); });
+    el.ceyrek.addEventListener("input", function () { temizle(); oto.ceyrek = false; });
+    el.donem.addEventListener("input", temizle);
+
+    kaydet.onclick = function () {
+      var yeni, liste;
+      try {
+        var b = elleDonemCoz(el.donem.value);
+        if (S.temel.donemler.some(function (d) { return d.baslangic === b; })) {
+          throw new Error(_donemYaz(b) + " dönemi resmi tabloda zaten var — elle girmeye " +
+            "gerek yok, resmi rakam kullanılıyor.");
+        }
+        yeni = { baslangic: b, brut: elleSayi("Brüt", el.brut.value),
+          net: elleSayi("Net", el.net.value), ceyrek: elleSayi("1/4", el.ceyrek.value) };
+        liste = elleOku().filter(function (x) {
+          return x.baslangic !== b && (!kayit || x.baslangic !== kayit.baslangic);
+        });
+        liste.push(yeni);
+        // Denetim: resmi tablo + BUTUN elle girisler birlikte tutarli mi?
+        var deneme = JSON.parse(JSON.stringify(S.temel));
+        liste.forEach(function (x) {
+          deneme.donemler.push({ baslangic: x.baslangic, net: x.net, ceyrek: x.ceyrek, brut: x.brut });
+        });
+        deneme.donemler.sort(_donemSirala);
+        var red = tabloyuDenetle(deneme, S.temel);
+        if (red) throw new Error("Kaydedilmedi: " + red + ".");
+      } catch (e) {
+        mesaj.className = "elle-mesaj hata";
+        mesaj.textContent = e.message;
+        return;
+      }
+      var oneri = netOner(yeni.brut);
+      if (Math.abs(yeni.net - oneri) > 0.005 && !onay085) {
+        onay085 = true;
+        mesaj.className = "elle-mesaj uyari";
+        mesaj.textContent = "Dikkat: girdiğin net (" + Hesap.tl(yeni.net) + " TL), brüt × 0,85'ten (" +
+          Hesap.tl(oneri) + " TL) farklı. 2022'den beri asgari ücrette net = brüt × 0,85 " +
+          "(7 dönemin 7'sinde ölçüldü). Yanlış yazmadıysan tekrar Kaydet'e bas.";
+        return;
+      }
+      mesaj.className = "elle-mesaj onay";
+      mesaj.textContent = "Kaydedilecek: " + _donemYaz(yeni.baslangic) + " dönemi — brüt " +
+        Hesap.tl(yeni.brut) + " TL, net " + Hesap.tl(yeni.net) + " TL, 1/4 = " +
+        Hesap.tl(yeni.ceyrek) + " TL. Bu bilgisayarda saklanacak ve her açılışta " +
+        "kullanılacak (bu dönem resmi tabloya girene kadar). Onaylıyor musun?";
+      kaydet.classList.add("yok");
+      var od = document.createElement("div");
+      od.className = "satir elle-onay-dugmeleri";
+      od.style.marginTop = "8px";
+      var onayla = _dugme("elle_onayla", "Onayla ve kaydet", "ana");
+      var geri = _dugme("elle_geri", "Geri dön");
+      onayla.onclick = function () {
+        elleYaz(liste);
+        tabloyuKur(S.temel);
+        ortuKapat();
+        elleSonrasi(_donemYaz(yeni.baslangic) + " asgari ücreti " +
+          (kayit ? "düzeltildi" : "kaydedildi") + ".");
+      };
+      geri.onclick = temizle;
+      od.appendChild(onayla);
+      od.appendChild(geri);
+      f.appendChild(od);
+    };
+  }
+
+  function ayarlariGoster() {
+    ortuAc("Asgari ücret tablosu (ayarlar.json)", function (ic) {
+      var t = document.createElement("table");
+      t.innerHTML = "<thead><tr><th>Dönem başlangıcı</th>" +
+        "<th class='sayi'>Net asgari ücret</th><th class='sayi'>1/4</th>" +
+        "<th class='sayi'>Brüt</th></tr></thead>";
+      var tb = document.createElement("tbody");
+      S.ayarlar.donemler.forEach(function (d) {
+        var tr = document.createElement("tr");
+        var bs = d.yil + "-" + (d.ay < 10 ? "0" : "") + d.ay;
+        [(d.ay < 10 ? "0" : "") + d.ay + "/" + d.yil +
+           (S.elle_kullanilan.indexOf(bs) >= 0 ? " — ELLE GİRİLDİ" : ""),
+         Hesap.tl(d.net), Hesap.tl(d.ceyrek),
+         d.brut === null ? "—" : Hesap.tl(d.brut)].forEach(function (v, i) {
+          var td = document.createElement("td");
+          td.textContent = v;
+          if (i > 0) td.className = "sayi";
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      t.appendChild(tb);
+      ic.appendChild(t);
+      var p = document.createElement("p");
+      p.className = "ipucu";
+      var nereden = S.tablo_kaynagi !== "gömülü" ?
+        "internetten (" + S.tablo_kaynagi + ")" :
+        (S.guncelleme ? "bu dosyanın içindeki tablo — internetten güncel hâli hâlâ kontrol ediliyor" :
+         "bu dosyanın içindeki tablo — internetten güncel hâli alınamadı");
+      p.textContent = "Bu tablonun kaynağı: " + nereden + ". Sayfa her " +
+        "açılışta tablonun güncelini internetten okumaya çalışır (depodaki " +
+        "ayarlar.json — onu her gün GitHub'daki iş Çalışma Bakanlığı'nın " +
+        "sayfasından tazeler). İnternete ulaşılamazsa dosyanın içindeki tablo " +
+        "kullanılır. Tablo eskiyse hesap sessizce düşük çıkmaz — Uyarılar " +
+        "sekmesinin en başında bağırır.";
+      ic.appendChild(p);
+    });
+  }
+
+  // ------------------------------------------------------------- dosya okuma
+  function dosyaSecildi(dosya) {
+    if (!dosya) return;
+    S.dosya_adi = dosya.name;
+    E("dosya_adi").textContent = dosya.name;
+    E("dosya_adi").className = "ad dolu";
+    durum("Dosya okunuyor: " + dosya.name + " …");
+
+    var okuyucu = new FileReader();
+    okuyucu.onerror = function () {
+      S.kayitlar = [];
+      hataGoster("Dosya okunamadı", new Error("Tarayıcı dosyayı açamadı."));
+    };
+    okuyucu.onload = function (ev) {
+      try {
+        var sonuc = DokumOku.dokum_oku(new Uint8Array(ev.target.result));
+        S.kayitlar = sonuc.kayitlar;
+        S.kisi = sonuc.ad;
+        S.okuma_uyarilari = sonuc.uyarilar;
+      } catch (e) {
+        S.kayitlar = [];
+        S.kisi = "";
+        S.okuma_uyarilari = [];
+        isverenleriYaz([]);
+        hataGoster("Dosya okunamadı", e);
+        return;
+      }
+      if (S.kisi && !E("b_borclu").value.trim()) E("b_borclu").value = S.kisi;
+      durum(S.kayitlar.length + " hizmet kaydı okundu" +
+        (S.kisi ? " — " + S.kisi : "") + "  (" + dosya.name + ")");
+      isverenleriYenile();
+    };
+    okuyucu.readAsArrayBuffer(dosya);
+  }
+
+  // ------------------------------------------------------- isveren listesi
+  function isverenleriYaz(etiketler) {
+    var sec = E("isveren");
+    var onceki = sec.value;
+    sec.innerHTML = "";
+    etiketler.forEach(function (et) {
+      var o = document.createElement("option");
+      o.value = et;
+      o.textContent = et;
+      sec.appendChild(o);
+    });
+    if (etiketler.indexOf(onceki) >= 0) sec.value = onceki;
+  }
+
+  // SESSIZ KALMAK YASAK. Masaustu surumde yasanmisti: teblig tarihi bos
+  // oldugu surece bu is hicbir sey demeden geri donuyordu; liste bos
+  // kaliyor, durum cubugu "85 kayit okundu" diyerek her sey yolundaymis
+  // gibi gorunuyordu. Tarih yoksa BUTUN isverenler listelenir ve neyin
+  // eksik oldugu yazilir.
+  function isverenleriYenile() {
+    if (!S.kayitlar.length) {
+      isverenleriYaz([]);
+      durum("Önce SGK hizmet dökümünü seç.");
+      return;
+    }
+    var eksik = [];
+    var teblig = null, karar = null;
+    try { teblig = Hesap.tarih_coz(E("teblig").value); }
+    catch (e) { eksik.push("tebliğ tarihi"); }
+    try { karar = Hesap.tarih_coz(E("karar").value); }
+    catch (e) { eksik.push("karar tarihi"); }
+
+    S.isverenler = Hesap.isverenleri_listele(S.kayitlar, teblig, karar);
+    var etiketler = S.isverenler.map(Hesap.isveren_etiket);
+    isverenleriYaz(etiketler);
+
+    if (!etiketler.length) {
+      // YANLIS FAIL GOSTERME: dokumde hic 4a olmayabilir (memur/Bagkur
+      // dosyasi). Eskiden hep "bu tarih araliginda kayit yok" deniyordu,
+      // kullanici tarihle ugrasip duruyordu.
+      var ozet = Hesap.kol_ozeti(S.kayitlar);
+      if (!ozet["4a"]) {
+        var disi = Object.keys(ozet).sort().map(function (k) {
+          return (Hesap.KOL_ADI[k] || k) + ": " + ozet[k];
+        }).join(", ");
+        durum("Dökümde hiç 4a (işçi) kaydı YOK — " + disi + ". Bu program " +
+          "sadece 4a hesaplar; memur/kamu dosyasında maaş bilgisi kurumdan " +
+          "(bordro) istenmeli. Ayrıntı: Uyarılar sekmesi.", true);
+        uyarilariYaz(S.okuma_uyarilari.map(function (u) { return "[dosya okuma] " + u; }));
+      } else {
+        durum("Bu tarih aralığında hiç 4a işveren kaydı yok — tebliğ/karar " +
+          "tarihini kontrol et.", true);
+      }
+      return;
+    }
+
+    if (eksik.length) {
+      var e0 = eksik.join(" ve ");
+      durum(etiketler.length + " işveren listelendi (dökümün tamamı). " +
+        e0.charAt(0).toLocaleUpperCase("tr") + e0.slice(1) +
+        " girilince liste daralacak.");
+    } else if (etiketler.length > 1) {
+      durum("DİKKAT: bu aralıkta " + etiketler.length +
+        " işveren var — doğru olanı listeden seç.");
+    } else {
+      durum("İşveren seçildi: " + etiketler[0]);
+    }
+  }
+
+  // ------------------------------------------------------------------ hesap
+  // Elle girilen asgari ucretle hesaplanan ay varsa Uyarilar'in BASINA yaz:
+  // tutanagin dayandigi rakamin resmi tablodan gelmedigi gorunsun.
+  function elleBilgisiEkle(s) {
+    if (!S.elle_kullanilan.length) return;
+    var aylar = [], donemler = {};
+    s.kalemler.forEach(function (k) {
+      var gecerli = null;
+      S.ayarlar.donemler.forEach(function (d) {
+        if (d.yil * 12 + d.ay <= k.yil * 12 + k.ay) gecerli = d;
+      });
+      if (!gecerli) return;
+      var b = gecerli.yil + "-" + (gecerli.ay < 10 ? "0" : "") + gecerli.ay;
+      if (S.elle_kullanilan.indexOf(b) >= 0) {
+        aylar.push((k.ay < 10 ? "0" : "") + k.ay + "/" + k.yil);
+        donemler[b] = gecerli;
+      }
+    });
+    if (!aylar.length) return;
+    s.uyarilar.unshift("[bilgi] ELLE GİRİLEN ASGARİ ÜCRET kullanıldı — " +
+      Object.keys(donemler).sort().map(function (b) {
+        return _donemYaz(b) + " dönemi: net " + Hesap.tl(donemler[b].net) + " TL, 1/4 = " +
+          Hesap.tl(donemler[b].ceyrek) + " TL";
+      }).join("; ") + ". Bu rakam resmi tablodan gelmedi, bu bilgisayarda elle " +
+      "kaydedildi. Bu rakamla hesaplanan aylar: " + aylar.join(", ") + ".");
+  }
+
+  // HESAPLA dugmesi ve elle giristen sonraki yeniden hesap bunu cagirir.
+  // Internetteki guncel tablo henuz gelmediyse BEKLER: yoksa hesap eski
+  // tabloyla yapilir, tablo bir saniye sonra degisir ve ekrandaki sonuc
+  // yanlis tabloyla kalir. Bekleme en fazla CEVRIMICI_SURE_MS.
+  function hesaplaIstek() {
+    if (S.guncelleme) {
+      durum("İnternetteki güncel asgari ücret tablosu bekleniyor…");
+      S.guncelleme.then(hesapla);
+      return;
+    }
+    hesapla();
+  }
+
+  function hesapla() {
+    try {
+      if (!S.kayitlar.length) throw new Error("Önce SGK hizmet dökümünü seç.");
+      if (!E("isveren").value) throw new Error("İşveren seçilmedi.");
+
+      var teblig = Hesap.tarih_coz(E("teblig").value);
+      var karar = Hesap.tarih_coz(E("karar").value);
+      var borc = Hesap.para_coz(E("borc").value);
+      var isyeri = E("isveren").value.split(" ")[0];
+
+      S.sonuc = Hesap.hesapla(S.kayitlar, isyeri, teblig, karar, borc,
+        S.ayarlar, S.kisi, E("kusur").value);
+      elleBilgisiEkle(S.sonuc);
+      sonucuGoster();
+
+      var s = S.sonuc, n = s.kalemler.length, kaynak;
+      if (s.pek_ay_sayisi) {
+        kaynak = s.pek_ay_sayisi + " ayın maaşı SGK kazancından hesaplandı, " +
+          (n - s.pek_ay_sayisi) + " ayda asgari ücret";
+      } else {
+        kaynak = "SGK'da her ay tam asgari ücret yazıyor";
+      }
+      if (s.veri_yok_ay) {
+        kaynak += " — DİKKAT: " + s.veri_yok_ay + " ayda kazanç bilgisi yok";
+      }
+      durum("Hesaplandı (" + kaynak + ") — " + n + " ay, toplam " +
+        Hesap.tl(s.toplam) + " TL, borçlandırma " + Hesap.tl(s.borclandirma) + " TL");
+    } catch (e) {
+      S.sonuc = null;
+      hataGoster("Hesaplanamadı", e);
+    }
+  }
+
+  function hucre(tr, metin, sinif) {
+    var td = document.createElement("td");
+    td.textContent = metin;
+    if (sinif) td.className = sinif;
+    tr.appendChild(td);
+    return td;
+  }
+
+  function sonucuGoster() {
+    var s = S.sonuc;
+    var gv = E("tablo_govde");
+    gv.innerHTML = "";
+
+    var ISARET = {
+      "pek": "MAAŞI SGK KAZANCINDAN HESAPLANDI — Uyarılar'a bak",
+      "asgari": "SGK'da tam asgari ücret yazıyor",
+      "veri-yok": "!!! KAZANÇ BİLGİSİ YOK — Uyarılar'a bak"
+    };
+    var ETIKET = { "pek": "pekten", "asgari": "teyitli", "veri-yok": "dikkat" };
+
+    s.kalemler.forEach(function (k) {
+      var tr = document.createElement("tr");
+      tr.className = ETIKET[k.net_kaynak] || "";
+      var isaret = ISARET[k.net_kaynak] || "";
+      var not = k.aciklama;
+      if (isaret) not = (not ? not + "  |  " : "") + isaret;
+      hucre(tr, k.ay_adi + " " + k.yil);
+      hucre(tr, String(k.gun), "sayi");
+      hucre(tr, Hesap.tl(k.pek_30), "sayi");
+      hucre(tr, Hesap.tl(k.net), "sayi");
+      hucre(tr, Hesap.tl(k.ceyrek), "sayi");
+      hucre(tr, Hesap.tl(k.tutar), "sayi");
+      hucre(tr, not);
+      gv.appendChild(tr);
+    });
+
+    var bos = document.createElement("tr");
+    bos.className = "bosluk";
+    bos.innerHTML = "<td colspan='7'></td>";
+    gv.appendChild(bos);
+
+    var tt = document.createElement("tr");
+    tt.className = "toplam";
+    hucre(tt, "TOPLAM");
+    hucre(tt, "", "sayi"); hucre(tt, "", "sayi"); hucre(tt, "", "sayi");
+    hucre(tt, "", "sayi");
+    hucre(tt, Hesap.tl(s.toplam), "sayi");
+    hucre(tt, "kesilmesi gerekip kesilmeyen");
+    gv.appendChild(tt);
+
+    var ust;
+    if (Hesap.borc_girildi(s)) {
+      var tb = document.createElement("tr");
+      tb.className = "toplam";
+      hucre(tb, "Dosya borcu");
+      hucre(tb, "", "sayi"); hucre(tb, "", "sayi"); hucre(tb, "", "sayi");
+      hucre(tb, "", "sayi");
+      hucre(tb, Hesap.tl(s.dosya_borcu), "sayi");
+      hucre(tb, "");
+      gv.appendChild(tb);
+      ust = (s.borclandirma < s.toplam)
+        ? "dosya borcu üst sınır olduğu için"
+        : "toplam dosya borcunu aşmadığı için";
+    } else {
+      // Bos birakildi: "0,00 TL dosya borcu" diye bir sey YAZILMIYOR.
+      ust = "dosya borcu girilmedi, çıkan tutarın tamamı";
+    }
+
+    var ts = document.createElement("tr");
+    ts.className = "sonuc";
+    hucre(ts, "BORÇLANDIRMA");
+    hucre(ts, "", "sayi"); hucre(ts, "", "sayi"); hucre(ts, "", "sayi");
+    hucre(ts, "", "sayi");
+    hucre(ts, Hesap.tl(s.borclandirma), "sayi");
+    hucre(ts, ust + " (faiz ve harç hariç)");
+    gv.appendChild(ts);
+
+    E("tutanak_metni").textContent = Hesap.tutanak_metni(s);
+
+    var tum = S.okuma_uyarilari.map(function (u) { return "[dosya okuma] " + u; })
+      .concat(s.uyarilar.map(function (u) { return "[hesap] " + u; }));
+    tum.push("[bilgi] Çalışma bitişi: " + s.calisma_bitisi);
+    tum.push("[bilgi] Seçilen işyeri: " + s.isyeri);
+    tum.push("[bilgi] Maaş kaynağı: SGK hizmet dökümünün kendisi (PEK sütunu). " +
+      "Program dışarıdan maaş sormuyor, varsayım yapmıyor.");
+    if (S.isverenler.length > 1) {
+      tum.push("[bilgi] Bu aralıkta " + S.isverenler.length +
+        " işveren vardı, biri seçildi.");
+    }
+    uyarilariYaz(tum);
+    sekmeSec("s_tablo");
+  }
+
+  function uyarilariYaz(satirlar) {
+    var kutu = E("uyari_kutusu");
+    kutu.innerHTML = "";
+    if (!satirlar.length) {
+      kutu.textContent = "Uyarı yok, her ay temiz okundu.";
+      return;
+    }
+    satirlar.forEach(function (u) {
+      var d = document.createElement("div");
+      d.textContent = u;
+      if (u.indexOf("!!!") >= 0) d.className = "kotu";
+      kutu.appendChild(d);
+    });
+  }
+
+  // -------------------------------------------------------------- sekmeler
+  function sekmeSec(id) {
+    ["s_tablo", "s_metin", "s_uyari"].forEach(function (s) {
+      E(s).className = "kaydir" + (s === id ? "" : " yok");
+    });
+    var dugmeler = document.querySelectorAll(".sekmeler button");
+    for (var i = 0; i < dugmeler.length; i++) {
+      dugmeler[i].className = (dugmeler[i].dataset.sekme === id) ? "secili" : "";
+    }
+  }
+
+  // ---------------------------------------------------------------- cikti
+  function bilgiSozlugu() {
+    var y = E("b_dosya_yil").value.trim();
+    var n = E("b_dosya_sira").value.trim();
+    return {
+      il: E("b_il").value.trim(),
+      daire: E("b_daire").value.trim(),
+      dosya_no: (y && n) ? (y + "/" + n) : (y || n),
+      borclu: E("b_borclu").value.trim(),
+      isveren_adi: E("b_isveren_adi").value.trim(),
+      personel: E("b_personel").value.trim(),
+      imza_ad: E("b_imza_ad").value.trim(),
+      imza_unvan: E("b_imza_unvan").value.trim(),
+      imza_sicil: E("b_imza_sicil").value.trim()
+    };
+  }
+
+  function adParca() {
+    var d = bilgiSozlugu();
+    var parcalar = [d.dosya_no, d.borclu || S.kisi].filter(Boolean);
+    var temiz = parcalar.join("_").split("/").join("-");
+    return (temiz || "tensip") + "_tensip";
+  }
+
+  function indir(blob, ad) {
+    var a = document.createElement("a");
+    var u = URL.createObjectURL(blob);
+    a.href = u;
+    a.download = ad;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+  }
+
+  function wordeAktar() {
+    if (!S.sonuc) { uyariPenceresi("Önce hesapla", "Henüz bir hesap yok."); return; }
+    var ek = E("ek_kutusu").checked;
+    var ad = adParca() + ".docx";
+    durum("Word hazırlanıyor…");
+    DisaAktar.word_uret(S.sonuc, bilgiSozlugu(), ek, "blob").then(function (r) {
+      indir(r.veri, ad);
+      var nerede = ek ? "hesap dökümü eki 2. sayfada" : "tek sayfa";
+      // toFixed(1), String() DEGIL: masaustu Python'un str(9.0)'i "9.0"
+      // verir, JS'in String(9.0)'i "9". PUNTO_KADEME'nin dort degerinde
+      // (10.5 / 10.0 / 9.5 / 9.0) toFixed(1) Python'un yazimiyla birebir
+      // ayni. Bu farki kiyas yakaladi -- once "9 punto" yaziyordu.
+      durum("Word indirildi (" + r.punto.toFixed(1).replace(".", ",") +
+        " punto, " + nerede + "): " + ad);
+      // Susmak yasak: icerik cok uzunsa tutanak tek sayfaya SIGMAZ.
+      if (!r.sigar) {
+        uyariPenceresi("Tek sayfaya sığmadı",
+          "Tutanak metni çok uzun (çok ay veya çok uzun unvan).\n\n" +
+          "En küçük punto (9) ile bile tek sayfaya sığmadı, belge 2 sayfa oldu.\n\n" +
+          "Daha fazla küçültülürse okunmaz hale gelirdi, o yüzden küçültülmedi.");
+      }
+    }).catch(function (e) { hataGoster("Word yazılamadı", e); });
+  }
+
+  function exceleAktar() {
+    if (!S.sonuc) { uyariPenceresi("Önce hesapla", "Henüz bir hesap yok."); return; }
+    // Masaustundeki adlandirmanin aynisi: tutanak "_tensip", tablo "_hesap".
+    var ad = adParca().replace("_tensip", "_hesap") + ".xlsx";
+    durum("Excel hazırlanıyor…");
+    DisaAktar.excel_uret(S.sonuc, bilgiSozlugu(), "blob").then(function (r) {
+      indir(r.veri, ad);
+      durum("Excel indirildi: " + ad);
+    }).catch(function (e) { hataGoster("Excel yazılamadı", e); });
+  }
+
+  function metniKopyala() {
+    if (!S.sonuc) { uyariPenceresi("Önce hesapla", "Henüz bir hesap yok."); return; }
+    var metin = E("tutanak_metni").textContent;
+
+    function yedekYol() {
+      // file:// "guvenli baglam" sayilmayabiliyor, o zaman clipboard API yok.
+      try {
+        var t = document.createElement("textarea");
+        t.value = metin;
+        t.style.position = "fixed";
+        t.style.opacity = "0";
+        document.body.appendChild(t);
+        t.select();
+        var oldu = document.execCommand("copy");
+        document.body.removeChild(t);
+        return oldu;
+      } catch (e) { return false; }
+    }
+
+    function bitir(oldu) {
+      if (oldu) {
+        durum("Tutanak metni panoya kopyalandı.");
+      } else {
+        // Sessizce basarisiz olma: kullanici yapistirinca eski seyi
+        // yapistirir ve fark etmez.
+        durum("Panoya kopyalanamadı (tarayıcı izin vermedi) — " +
+          "“Tutanak metni” sekmesinden elle seçip Ctrl+C yap.", true);
+        sekmeSec("s_metin");
+      }
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(metin)
+        .then(function () { bitir(true); })
+        .catch(function () { bitir(yedekYol()); });
+    } else {
+      bitir(yedekYol());
+    }
+  }
+
+  // ------------------------------------------------------------------ baglar
+  function bugun() {
+    var d = new Date();
+    return Hesap.tarih_str({ gun: d.getDate(), ay: d.getMonth() + 1, yil: d.getFullYear() });
+  }
+
+  function baglaniklariKur() {
+    E("dosya_dugme").onclick = function () { E("dosya_girdi").click(); };
+    E("dosya_girdi").onchange = function (ev) {
+      dosyaSecildi(ev.target.files[0]);
+      ev.target.value = "";        // ayni dosya tekrar secilebilsin
+    };
+
+    var alan = E("birak_alani");
+    ["dragenter", "dragover"].forEach(function (o) {
+      alan.addEventListener(o, function (ev) {
+        ev.preventDefault();
+        alan.classList.add("uzerinde");
+      });
+    });
+    ["dragleave", "drop"].forEach(function (o) {
+      alan.addEventListener(o, function (ev) {
+        ev.preventDefault();
+        alan.classList.remove("uzerinde");
+      });
+    });
+    alan.addEventListener("drop", function (ev) {
+      if (ev.dataTransfer && ev.dataTransfer.files.length) {
+        dosyaSecildi(ev.dataTransfer.files[0]);
+      }
+    });
+
+    // Masaustu surumde olculmustu: alanlari sadece "odak kaybi"na baglamak
+    // yetmiyor -- kullanici tarihi yazip dogrudan HESAPLA'ya basiyor ve liste
+    // tazelenmemis oluyordu. Her tus vurusunda tazele.
+    E("teblig").addEventListener("input", isverenleriYenile);
+    E("karar").addEventListener("input", isverenleriYenile);
+
+    E("hesapla_dugme").onclick = hesaplaIstek;
+    E("kopyala_dugme").onclick = metniKopyala;
+    E("word_dugme").onclick = wordeAktar;
+    E("excel_dugme").onclick = exceleAktar;
+    E("ayarlar_dugme").onclick = ayarlariGoster;
+
+    var dugmeler = document.querySelectorAll(".sekmeler button");
+    for (var i = 0; i < dugmeler.length; i++) {
+      dugmeler[i].onclick = function () { sekmeSec(this.dataset.sekme); };
+    }
+
+    // Dosya no: yil 4 hane olunca imlec kendiliginden sira kutusuna atlar.
+    // Sira kutusuna maske YOK -- kac haneli oldugu bilinmiyor, kullanici
+    // kilitlenmesin.
+    E("b_dosya_yil").addEventListener("input", function () {
+      var ham = this.value;
+      var temiz = ham.replace(/[^0-9]/g, "").slice(0, 4);
+      if (temiz !== ham) { this.value = temiz; }
+      if (temiz.length === 4) E("b_dosya_sira").focus();
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") ortuKapat();
+    });
+  }
+
+  // ------------------------------------------------------------------ acilis
+  if (!yuklemeyiKontrolEt()) return;
+  baglaniklariKur();
+  E("karar").value = bugun();
+  ayarlariYukle();
+  if (S.ayarlar) cevrimiciBaslat();
+
+  // ?demo=1 ile deneme bilgileri doldurulur (dosya secmek yine gerekiyor --
+  // tarayici kendiliginden diskten dosya acamaz).
+  if (location.search.indexOf("demo=1") >= 0) {
+    E("teblig").value = "17.11.2025";
+    E("karar").value = "20.08.2026";
+    E("borc").value = "45.678,92";
+    E("b_il").value = "ornekil";
+    E("b_daire").value = "3";
+    E("b_dosya_yil").value = "2025";
+    E("b_dosya_sira").value = "10000";
+    durum("Deneme bilgileri dolduruldu — şimdi SGK hizmet dökümünü seç.");
+  }
+
+  // Testin bekleyebilmesi ve elle bakabilmek icin disari birak.
+  window.UYGULAMA = S;
+})();
+</script>
+</body>
+</html>

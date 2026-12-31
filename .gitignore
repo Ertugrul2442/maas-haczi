@@ -1,0 +1,77 @@
+# ---------------------------------------------------------------------------
+# KISISEL VERI -- BUNLAR ASLA DEPOYA GIRMEZ
+#
+# Bu klasorde gercek icra dosyalarina ait veri bulunuyor: borclularin SGK
+# hizmet dokumleri, uretilen tutanaklar, karar fotograflari. Herkese acik bir
+# depoya bir kez girerse git gecmisinden silinmesi pratikte imkansiz.
+#
+# Kural: SGK dokumu, uretilen belge ve gorsel HICBIR sekilde eklenmez.
+# Yeni bir dosya turu eklerken once "icinde kisi verisi var mi" diye sor.
+# ---------------------------------------------------------------------------
+*.xls
+*.xlsx
+*.xlsm
+*.docx
+*.doc
+*.pdf
+*.jpg
+*.jpeg
+*.png
+
+# Proje calisma notlari. Icinde gercek dosya numarasi, borclu adi, daire adi
+# ve karar tarihi birlikte geciyor -- yani gercek bir icra dosyasini
+# tanimliyor. Temizlenmis bir surumu istenirse ayrica hazirlanir.
+CLAUDE.md
+
+# ---------------------------------------------------------------------------
+# Uretilen dosyalar
+# ---------------------------------------------------------------------------
+__pycache__/
+*.pyc
+build/
+dagitim/
+*.spec
+
+# Port kiyaslarinin urettigi gecici veri. Saniyeler icinde yeniden uretilir,
+# megabaytlarca yer tutar, ve hesap kiyasinin ciktisi GERCEK SGK DOKUMUNDEN
+# uretildigi icin KISISEL VERI icerir -- depoya asla girmemeli.
+web/kiyas_veri.json
+web/kiyas_hesap_veri.json
+web/kiyas_sentetik.json
+
+# Dokum ve Word kiyaslarinin URETTIGI gecici .xls / .docx dosyalari ve
+# senaryo JSON'lari. Saniyeler icinde yeniden uretiliyorlar. (Sentetikler
+# kisisel veri icermiyor ama depoda durmalarinin da bir anlami yok;
+# kiyas_dokum_veri.json ise --sentetik'siz kosuldugunda GERCEK dokumden
+# uretiliyor, yani kisisel veri icerir.)
+web/kiyas_dokum_veri.json
+web/kiyas_dokum_dosya/
+web/kiyas_word_dosya/
+
+# Arayuz kiyasinin urettikleri. kiyas_arayuz_veri.json --sentetik'siz
+# kosuldugunda GERCEK dokumden uretiliyor ve icinde borclu adi, tutanak
+# metni, hatta Word paragraflari var -- yani KISISEL VERI.
+web/kiyas_arayuz_veri.json
+web/kiyas_arayuz_dosya/
+
+# Excel kiyasinin urettigi gecici .xlsx dosyalari (--tut ile birakiliyor).
+web/kiyas_excel_dosya/
+
+# Mutasyon testinin bozuk sayfa kopyasi (silinmezse kalir).
+web/index_mutasyon.html
+
+# Cevrimici tablo kiyasinin urettikleri (sentetik, kisisel veri yok ama
+# saniyeler icinde yeniden uretiliyor).
+web/kiyas_cevrimici_veri.json
+web/kiyas_cevrimici_dosya/
+
+# Pages is akisi yayina giden pakete koyuyor; depoda DURMAMALI (kokteki
+# ayarlar.json tek kaynak).
+web/ayarlar.json
+
+# Gercek dokumle kosan testler: isyeri numarasi, tarih ve tutar iceriyorlar.
+# Yalniz dokumun bulundugu bilgisayarda durur, depoya ASLA girmez.
+test_hesap.py
+test_ilk_ay.py
+test_pekten_net.py
+web/gercek_senaryolar.json
